@@ -1,0 +1,186 @@
+Got it ✅ — you want a **lean PRD** (Product Requirements Document) for your project management app, keeping dependencies minimal so it’s easier to scaffold with Deepcode (or any AI codegen). That means: **Python-only, FastAPI backend, Streamlit frontend, SQLite/Postgres DB**, and only essential auth + task/project flows.
+
+Here’s a **lightweight PRD**:
+
+---
+
+# PRD: Simple Project Management App
+
+## 1. Objective
+
+Build a lightweight project management web app for a **team of 10** using **Python**.
+The app should allow:
+
+* User login & authentication
+* Project and task management
+* Basic commenting and status tracking
+* Simple reporting (task counts by user/status)
+
+## 2. Tech Stack (Minimal Dependencies)
+
+* **Frontend:** [Streamlit](https://streamlit.io/)
+
+  * Used for all UI (login, dashboards, forms, task views).
+  * No React/JS frameworks.
+
+* **Backend API:** [FastAPI](https://fastapi.tiangolo.com/)
+
+  * REST endpoints for auth, projects, tasks.
+  * JWT or session-based auth.
+
+* **Database:**
+
+  * **SQLite** for local/single-user testing.
+  * Upgradeable to **PostgreSQL** in production.
+  * ORM: \[SQLAlchemy] (already a FastAPI dependency).
+
+* **Auth & Security:**
+
+  * Password hashing: \[Passlib].
+  * JWT handling: \[PyJWT].
+  * Dependencies kept minimal.
+
+* **Deployment:**
+
+  * Run via `uvicorn` (FastAPI) + `streamlit run`.
+  * Docker optional (not required for MVP).
+
+---
+
+## 3. Core Features (MVP)
+
+### 3.1 Authentication
+
+* User registration (Admin-only can add users in MVP).
+* Login/logout with JWT/session.
+* Role distinction: **Admin**, **Member**.
+
+### 3.2 Projects
+
+* Create/update/delete projects.
+* Assign team members to projects.
+* List projects with filters.
+
+### 3.3 Tasks
+
+* Create/update/delete tasks under a project.
+* Fields: Title, description, status (To Do/In Progress/Done), due date, assignee.
+* Filter by project, assignee, status.
+
+### 3.4 Comments (Basic)
+
+* Each task supports text comments.
+* Author + timestamp stored.
+
+### 3.5 Dashboard & Reports
+
+* Show:
+
+  * Task counts by status.
+  * Task counts per user.
+* Simple tables/Streamlit charts (no BI tools).
+
+---
+
+## 4. Non-Goals (MVP)
+
+* File uploads
+* Real-time WebSocket updates
+* SSO or OAuth logins
+* Kanban drag-drop boards
+* Complex analytics
+
+---
+
+## 5. Data Model (Minimal Tables)
+
+**users**
+
+* id, name, email, password\_hash, role
+
+**projects**
+
+* id, name, description, created\_at, owner\_id
+
+**tasks**
+
+* id, project\_id, title, description, status, assignee\_id, due\_date, created\_at
+
+**comments**
+
+* id, task\_id, user\_id, content, created\_at
+
+---
+
+## 6. API Endpoints (FastAPI)
+
+**Auth**
+
+* `POST /auth/login` → JWT token
+* `POST /auth/register` (admin only)
+* `GET /me` → current user
+
+**Projects**
+
+* `POST /projects`
+* `GET /projects`
+* `GET /projects/{id}`
+* `PATCH /projects/{id}`
+* `DELETE /projects/{id}`
+
+**Tasks**
+
+* `POST /projects/{id}/tasks`
+* `GET /projects/{id}/tasks`
+* `PATCH /tasks/{id}`
+* `DELETE /tasks/{id}`
+
+**Comments**
+
+* `POST /tasks/{id}/comments`
+* `GET /tasks/{id}/comments`
+
+**Reports**
+
+* `GET /reports/summary` (tasks by user/status).
+
+---
+
+## 7. Streamlit UI Pages
+
+1. **Login Page**
+
+   * User enters email/password.
+2. **Dashboard**
+
+   * Task overview by project & status.
+3. **Projects Page**
+
+   * List, create, edit projects.
+4. **Tasks Page**
+
+   * List & edit tasks, add comments.
+5. **Reports Page**
+
+   * Simple charts of workload distribution.
+
+---
+
+## 8. Deployment & Usage
+
+* Run **FastAPI** with `uvicorn main:app --reload`.
+* Run **Streamlit** with `streamlit run app.py`.
+* Configurable via `.env` file for DB connection + JWT secret.
+
+---
+
+## 9. Future Enhancements (Post-MVP)
+
+* File uploads (S3/MinIO).
+* Real-time updates (WebSockets).
+* Kanban drag-drop.
+* Calendar/Gantt view.
+* Slack/email notifications.
+
+---
+

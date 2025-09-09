@@ -1,0 +1,378 @@
+Awesome—here’s a crisp, engineering-ready **Tech Stack & Specification Sheet** for a Python-only project management app using **FastAPI** (backend) and **Streamlit** (frontend). It’s designed for a 10-member team, with logins, tasks, projects, sprints, files, comments, notifications—the “regular stuff”—and clean DevOps.
+
+# Project: WNA PM (Python-Only PM App)
+
+## 1) Objectives & Scope
+
+* **Audience:** Internal team of \~10 users, low-latency, secure, simple UX.
+* **MVP Goals:** Auth, projects, tasks, comments, attachments, notifications, basic reports.
+* **Non-Goals (MVP):** Complex Gantt/kanban drag-drop (optional plugin later), OKRs, billing.
+
+## 2) High-Level Architecture
+
+* **Frontend:** Streamlit app (SPA-like), calls FastAPI REST/WS.
+* **Backend:** FastAPI service exposing REST + WebSocket for live updates.
+* **DB:** PostgreSQL 15+ with SQLAlchemy/SQLModel & Alembic migrations.
+* **Cache/Queue:** Redis (rate limiting, WebSocket presence, background jobs).
+* **Storage:** S3-compatible (MinIO for self-host; S3 in cloud) for file attachments.
+* **Auth:** FastAPI JWT (access + refresh), HTTP-only cookies; optional SSO (Google) later.
+* **Notifications:** Email (SMTP), Slack webhook, in-app/WebSocket toasts.
+* **Deployment:** Docker + Docker Compose; Nginx/Caddy reverse proxy; Let’s Encrypt TLS.
+* **Observability:** Prometheus (metrics), Grafana (dashboards), Loki (logs).
+
+```
+[Streamlit] <--REST/WS--> [FastAPI] <---> [Postgres]
+            \---> S3/MinIO (files)
+            \---> Redis (cache/queues)
+```
+
+## 3) User Roles & Permissions (RBAC)
+
+* **Roles:** Admin, Manager, Member, Viewer.
+* **RBAC model:** Role → set of permissions (create\_project, edit\_task, assign\_task, view\_reports, manage\_users…).
+* **Access control:** Enforced in FastAPI dependencies; UI hides unauthorized actions.
+
+## 4) Functional Requirements
+
+* **Auth:** Login, logout, refresh tokens, forgot/reset password, 2FA (TOTP) optional.
+* **Projects:** CRUD, members, labels, custom fields (MVP: text/enum/Date).
+* **Tasks:** CRUD, assign, priority, status, labels, due dates, estimates, watchers.
+* **Comments & Mentions:** @mentions, edit/delete window, file attachments.
+* **Sprints (optional MVP+):** Start/end date, sprint backlog, velocity.
+* **Files:** Upload/download/preview (images/PDF), virus scan hook (ClamAV optional).
+* **Search & Filters:** Keyword + structured filters (assignee, due <, status, label).
+* **Notifications:** In-app bell, email digests, Slack channel (project-notify).
+* **Reports:** Personal workload, project burn-down (MVP: table + CSV).
+* **Audit Log:** Security & compliance (who/what/when, immutable table).
+
+## 5) Non-Functional Requirements
+
+* **Performance:** P95 < 250ms for typical requests; < 2s for heavy list queries.
+* **Concurrency:** \~20 concurrent sessions; burst safe.
+* **Availability:** 99.5% internal target.
+* **Security:** OWASP Top 10 mitigations, HTTPS-only, HTTP-only cookies, CSRF for unsafe methods, content-type checks for upload, size limits.
+* **Backups:** Nightly Postgres + weekly S3 lifecycle; point-in-time recovery optional.
+* **Internationalization:** English MVP; i18n keys ready in UI.
+* **Accessibility:** Keyboard nav; color contrast AA.
+
+## 6) Detailed Tech Stack
+
+**Language & Runtime**
+
+* Python 3.11+
+
+**Backend (API)**
+
+* FastAPI + Uvicorn (ASGI)
+* SQLModel (or SQLAlchemy 2.x with Pydantic v2)
+* Alembic (migrations)
+* Redis (async tasks, WebSocket pub/sub, rate limiting)
+* Pydantic v2 (schemas)
+* Passlib + PyJWT (auth)
+* httpx/requests (integrations)
+* python-multipart (uploads)
+* Tenacity (retry)
+
+**Frontend (UI)**
+
+* Streamlit 1.36+ (session\_state, st.cache\_data, st.cache\_resource)
+* streamlit-authenticator (or custom) for UI layer; core auth is via FastAPI
+* Plotting: matplotlib/plotly (reports)
+* File upload: st.file\_uploader
+
+**Storage**
+
+* PostgreSQL 15+
+* MinIO (S3-compatible) for local; boto3 for S3 ops
+
+**Ops**
+
+* Docker, Docker Compose
+* Nginx or Caddy reverse proxy
+* Traefik (optional) for dynamic routing
+* Certbot/auto TLS (if not using Caddy)
+
+**Observability & QA**
+
+* pytest + pytest-asyncio + coverage
+* mypy + ruff (lint/format)
+* Prometheus client, Grafana, Loki
+* Sentry/Elastic APM (optional)
+
+## 7) Data Model (ERD Outline)
+
+**users**
+
+* id (uuid), email (unique), name, hashed\_password, role, is\_active, created\_at
+
+**projects**
+
+* id, name, key (unique short code), description, owner\_id (fk users), created\_at
+
+**project\_members**
+
+* id, project\_id (fk), user\_id (fk), role (override), joined\_at
+
+**labels**
+
+* id, project\_id, name, color
+
+**tasks**
+
+* id, project\_id, title, description, status (todo/in\_progress/review/done),
+  priority (low/med/high), assignee\_id (fk users), reporter\_id (fk),
+  due\_date, estimate\_hours, created\_at, updated\_at
+
+**task\_labels** (M2M)
+
+* id, task\_id, label\_id
+
+**comments**
+
+* id, task\_id, author\_id, body, created\_at, updated\_at, edited\_by\_id
+
+**attachments**
+
+* id, task\_id or comment\_id, filename, content\_type, size, s3\_key, uploaded\_by\_id, created\_at
+
+**sprints**
+
+* id, project\_id, name, start\_date, end\_date, goal
+
+**notifications**
+
+* id, user\_id, type, payload(json), is\_read, created\_at
+
+**audit\_logs**
+
+* id, actor\_id, entity\_type, entity\_id, action, before(json), after(json), created\_at
+
+Indexes:
+
+* tasks(project\_id, status, assignee\_id, due\_date)
+* comments(task\_id, created\_at)
+* full-text (Postgres tsvector) on tasks.title + tasks.description + comments.body
+
+## 8) API Design (FastAPI)
+
+**Auth**
+
+* `POST /auth/login` → {access, refresh}; HTTP-only cookies set
+* `POST /auth/refresh`
+* `POST /auth/logout`
+* `POST /auth/forgot` | `POST /auth/reset`
+
+**Users**
+
+* `GET /me`
+* `GET /users?search=…` (admin)
+
+**Projects**
+
+* `POST /projects`
+* `GET /projects`
+* `GET /projects/{id}`
+* `PATCH /projects/{id}`
+* `POST /projects/{id}/members`
+* `DELETE /projects/{id}/members/{user_id}`
+
+**Tasks**
+
+* `POST /projects/{id}/tasks`
+* `GET /projects/{id}/tasks?status=&assignee=&q=&label=&due_before=`
+* `GET /tasks/{id}`
+* `PATCH /tasks/{id}`
+* `POST /tasks/{id}/labels/{label_id}`
+* `DELETE /tasks/{id}/labels/{label_id}`
+
+**Comments & Attachments**
+
+* `POST /tasks/{id}/comments`
+* `GET /tasks/{id}/comments`
+* `POST /tasks/{id}/attachments` (multipart to S3)
+* `GET /attachments/{id}` (signed URL)
+
+**Sprints & Reports**
+
+* `POST /projects/{id}/sprints`, `GET /projects/{id}/sprints`
+* `GET /reports/workload?user_id=&range=`
+* `GET /reports/burndown?project_id=&sprint_id=`
+
+**Notifications & WS**
+
+* `GET /notifications`
+* **WS** `/ws/notifications` (channel per user)
+* **WS** `/ws/projects/{id}` (task updates/comments)
+
+**Audit**
+
+* `GET /audit?entity_type=&entity_id=` (admin)
+
+## 9) Auth Flow
+
+* Streamlit login calls `/auth/login`, stores **no tokens in JS**; relies on HTTP-only cookies.
+* Streamlit includes CSRF token (server-provided) for unsafe methods.
+* Access token short-lived (15m); refresh token 7d; rotate on refresh.
+* Optional **TOTP 2FA**: `/auth/totp/enroll`, `/auth/totp/verify`.
+
+## 10) Streamlit UI Structure
+
+```
+app/
+  streamlit_app.py
+  pages/
+    01_Projects.py
+    02_Tasks.py
+    03_My_Work.py
+    04_Reports.py
+    05_Admin.py
+  components/
+    project_sidebar.py
+    task_card.py
+    comment_timeline.py
+  services/
+    api_client.py  # wrapper around FastAPI endpoints
+    auth.py        # login/logout helpers
+    state.py       # session_state keys
+```
+
+* Use `st.session_state["user"]` and cached API calls (`st.cache_data`) with invalidate hooks on writes.
+* WebSocket events via `websocket-client` running in a thread to push Streamlit reruns (or poll as MVP).
+
+## 11) Backend Project Layout
+
+```
+api/
+  main.py
+  core/
+    config.py
+    security.py  # JWT, CSRF, password hashing
+    rbac.py
+  db/
+    base.py
+    session.py
+    models/*.py
+    migrations/ (alembic)
+  schemas/*.py   # Pydantic models
+  routes/
+    auth.py, users.py, projects.py, tasks.py, comments.py, files.py,
+    sprints.py, reports.py, notifications.py, audit.py
+  services/
+    files_s3.py, mailer.py, slack.py, search.py, events.py
+  workers/
+    jobs.py       # background jobs (emails, digests)
+```
+
+## 12) Background Jobs & Scheduling
+
+* Redis queue (RQ/Celery/Arq) for:
+
+  * Email digests (daily/weekly)
+  * Slack notifications
+  * Report generation (CSV)
+  * Attachment virus scan
+* `APScheduler` (in worker) for scheduled jobs.
+
+## 13) Security Checklist
+
+* HTTPS everywhere (HSTS)
+* HTTP-only, Secure cookies; SameSite=Strict
+* CSRF token for POST/PUT/PATCH/DELETE from Streamlit
+* Rate limiting (e.g., 5/min login attempts/ip via Redis)
+* Input validation & size caps (uploads <= 25MB by default)
+* Signed URLs for downloads; expiring in 5 minutes
+* Strict CORS (Streamlit host only)
+* Secrets in env, rotated quarterly
+
+## 14) CI/CD
+
+* GitHub Actions:
+
+  * Lint & type-check (ruff, mypy)
+  * Tests (pytest) + coverage gate (≥85%)
+  * Build Docker images
+  * Push to registry
+  * Deploy via ssh/compose or to ECS/Kubernetes (optional)
+
+## 15) Environments & Config
+
+* **ENV VARS (common):**
+
+  * `DATABASE_URL=postgresql+psycopg://user:pass@db:5432/pm`
+  * `REDIS_URL=redis://redis:6379/0`
+  * `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`
+  * `JWT_SECRET`, `JWT_EXPIRE_MIN`, `REFRESH_EXPIRE_MIN`
+  * `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`
+  * `ALLOWED_ORIGINS=https://pm.yourdomain.com`
+* Use `pydantic-settings` to load/configure.
+
+## 16) Minimal Sample Endpoints (FastAPI)
+
+```python
+# api/routes/tasks.py
+@router.post("/projects/{project_id}/tasks", response_model=TaskOut, status_code=201)
+async def create_task(project_id: UUID, payload: TaskCreate, user=Depends(current_user)):
+    authorize(user, "create_task", project_id)
+    task = Task(**payload.dict(), project_id=project_id, reporter_id=user.id)
+    db.add(task); await db.commit(); await db.refresh(task)
+    await events.publish_project(project_id, {"type": "task.created", "id": str(task.id)})
+    return TaskOut.model_validate(task)
+```
+
+## 17) Streamlit → API Client (sketch)
+
+```python
+# app/services/api_client.py
+import requests, os
+BASE = os.getenv("API_BASE", "https://api.yourdomain.com")
+
+def api_get(path, **params):
+    r = requests.get(f"{BASE}{path}", params=params, timeout=10)
+    r.raise_for_status(); return r.json()
+
+def api_post(path, json=None, files=None):
+    r = requests.post(f"{BASE}{path}", json=json, files=files, timeout=20)
+    r.raise_for_status(); return r.json()
+```
+
+## 18) Reporting (MVP)
+
+* **Workload:** tasks grouped by assignee, status, due within 7/14 days.
+* **Sprint burndown:** daily remaining points (if using estimates).
+* Exports: CSV via FastAPI, visualized in Streamlit (plotly).
+
+## 19) Deployment (Docker Compose)
+
+* **Services:** `api`, `streamlit`, `db`, `redis`, `minio`, `nginx`
+* Nginx routes:
+
+  * `pm.yourdomain.com` → Streamlit
+  * `api.yourdomain.com` → FastAPI
+  * `/files/*` via signed S3 URLs (direct to MinIO endpoint)
+
+## 20) Acceptance Criteria (MVP)
+
+* Users can sign in/out; password reset works.
+* Create/read/update projects and tasks; assign & comment.
+* Upload/download attachments with permissions enforced.
+* Notifications appear in-app; email for mentions within 1 min.
+* Search finds tasks by keyword + filter combos.
+* Admin can add/remove members and set roles.
+* All API endpoints covered by tests (≥85%).
+* Backups restore in staging within 30 minutes.
+
+## 21) Roadmap
+
+* **MVP (Weeks 1–3):** Auth, Projects, Tasks, Comments, Files, Search, Basic Reports.
+* **v1 (Weeks 4–6):** Sprints, WebSocket live updates, email digests, Slack, Audit UI.
+* **v1.1:** Kanban drag-drop, time tracking, calendar integration.
+* **v1.2:** SSO, mobile-friendly Streamlit redesign, advanced analytics.
+
+---
+
+If you want, I can generate:
+
+1. a **Docker Compose skeleton** for this stack,
+2. **SQLModel models + Alembic init**, and
+3. a basic **Streamlit UI scaffold** (login page + projects list + task detail)
+   —all ready to run.
